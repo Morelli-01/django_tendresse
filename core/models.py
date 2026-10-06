@@ -114,6 +114,13 @@ class Retailer(models.Model):
     vat_number = models.CharField(max_length=20, blank=True, null=True, verbose_name="Partita IVA")
     fiscal_code = models.CharField(max_length=20, blank=True, null=True, verbose_name="Codice Fiscale")
     phone = models.CharField(max_length=50, blank=True, null=True, verbose_name="Telefono")
+    maps_url = models.URLField(
+        max_length=500,
+        blank=True,
+        null=True,
+        verbose_name="URL Maps",
+        help_text="Link Google Maps personalizzato. Se vuoto, il link viene generato dall'indirizzo.",
+    )
 
     class Meta:
         verbose_name = "Rivenditore"

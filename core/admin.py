@@ -15,7 +15,7 @@ class HeroImageAdmin(admin.ModelAdmin):
 
 @admin.register(Retailer)
 class RetailerAdmin(admin.ModelAdmin):
-    list_display = ('name', 'street', 'postal_code', 'city', 'province', 'region', 'country', 'vat_number', 'fiscal_code', 'phone')
+    list_display = ('name', 'street', 'postal_code', 'city', 'province', 'region', 'country', 'vat_number', 'fiscal_code', 'phone', 'maps_url')
     search_fields = ('name', 'street', 'city', 'province', 'region', 'country', 'vat_number', 'fiscal_code')
 
 @admin.register(Recipient)
