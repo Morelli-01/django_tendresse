@@ -29,6 +29,7 @@ urlpatterns = [
     path('slips/<int:pk>/edit/', views.edit_slip_view, name='edit_slip'),
     path('slips/<int:pk>/delete/', views.delete_slip_view, name='delete_slip'),
     path('slips/<int:pk>/download/', views.download_slip_view, name='download_slip'),
+    path('slips/<int:pk>/send-email/', views.send_slip_email_view, name='send_slip_email'),
     path('recipients/', views.recipient_list_view, name='recipient_list'),
     path('recipients/add/', views.add_recipient_view, name='add_recipient'),
     path('recipients/<int:pk>/edit/', views.edit_recipient_view, name='edit_recipient'),

@@ -7,7 +7,12 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from core.models import Slip, Recipient
 import json
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
+from django.core.exceptions import ValidationError
+from django.core.mail import EmailMessage, get_connection
+from django.core.mail.message import make_msgid
+from django.core.validators import validate_email
+from django.views.decorators.http import require_POST
 from datetime import date
 from django.db import IntegrityError
 from django.db.models import Max
@@ -636,6 +641,8 @@ def dashboard_view(request):
     context = {
         "page_title": "Dashboard Bolle",
         "slips": slips,
+        "slip_email_enabled": settings.SLIP_EMAIL_ENABLED,
+        "slip_email_sender": settings.SLIP_EMAIL_HOST_USER,
     }
     return render(request, "user_profile/dashboard.html", context)
 
@@ -1575,6 +1582,81 @@ def download_slip_view(request, pk):
 
             messages.error(request, error_message)
             return redirect("dashboard")
+
+
+@login_required
+@require_POST
+def send_slip_email_view(request, pk):
+    """
+    Emails the PDF of a slip to the address typed in the dashboard.
+    Only available when the SLIP_EMAIL_* variables are set in the environment.
+    """
+    if not settings.SLIP_EMAIL_ENABLED:
+        raise Http404("Slip email is not configured")
+
+    slip = get_object_or_404(Slip, pk=pk)
+    to_email = (request.POST.get("email") or "").strip()
+
+    try:
+        validate_email(to_email)
+    except ValidationError:
+        messages.error(
+            request,
+            f"Indirizzo email non valido: «{to_email}». Bolla {slip.full_slip_number} non inviata.",
+            extra_tags="danger",
+        )
+        return redirect("dashboard")
+
+    pdf_content = generate_slip_pdf(slip)
+    if not pdf_content:
+        messages.error(
+            request,
+            f"Impossibile generare il PDF della bolla {slip.full_slip_number}. Email non inviata.",
+            extra_tags="danger",
+        )
+        return redirect("dashboard")
+
+    slip_label = f"{slip.slip_number}/{slip.slip_year}"
+    slip_date = slip.date.strftime("%d/%m/%Y")
+    body = (
+        "Gentile Cliente,\n\n"
+        f"in allegato trova la bolla di consegna n. {slip_label} del {slip_date}.\n\n"
+        "Cordiali saluti,\n"
+        "Tendresse\n"
+    )
+
+    email = EmailMessage(
+        subject=f"Tendresse - Bolla di consegna n. {slip_label} del {slip_date}",
+        body=body,
+        from_email=f"Tendresse <{settings.SLIP_EMAIL_HOST_USER}>",
+        to=[to_email],
+        # Django would otherwise build the Message-ID from the container hostname
+        headers={"Message-ID": make_msgid(domain=settings.SLIP_EMAIL_HOST_USER.rpartition("@")[2])},
+        connection=get_connection(
+            username=settings.SLIP_EMAIL_HOST_USER,
+            password=settings.SLIP_EMAIL_HOST_PASSWORD,
+            timeout=30,
+        ),
+    )
+    email.attach(
+        f"Bolla_{slip.slip_number}-{slip.slip_year}.pdf", pdf_content, "application/pdf"
+    )
+
+    try:
+        email.send(fail_silently=False)
+    except Exception as e:
+        print(f"Error emailing slip {slip.full_slip_number} to {to_email}: {e!r}")
+        messages.error(
+            request,
+            f"Errore nell'invio della bolla {slip.full_slip_number} a {to_email}: {e}",
+            extra_tags="danger",
+        )
+        return redirect("dashboard")
+
+    messages.success(
+        request, f"Bolla {slip.full_slip_number} inviata a {to_email}."
+    )
+    return redirect("dashboard")
 
 
 @login_required

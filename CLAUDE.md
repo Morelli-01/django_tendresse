@@ -36,7 +36,11 @@ DJANGO_DEBUG=true
 EMAIL_HOST_USER=...
 EMAIL_HOST_PASSWORD=...
 DEFAULT_FROM_EMAIL=...
+SLIP_EMAIL_HOST_USER=...       # optional: mailbox that emails slips to clients
+SLIP_EMAIL_HOST_PASSWORD=...   # optional
 ```
+
+The "send slip by email" button on the dashboard exists only when both `SLIP_EMAIL_*` variables are set (`settings.SLIP_EMAIL_ENABLED`); otherwise the button is hidden and its URL returns 404.
 
 `dj_database_url` parses `DATABASE_URL`. `DEBUG` defaults to `False` if unset, which enables HSTS and secure cookie settings.
 

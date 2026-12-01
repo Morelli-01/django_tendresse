@@ -149,6 +149,13 @@ EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER')
 EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD')
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL')
 
+# Mailbox used to send delivery slips (bolle) to clients from the dashboard.
+# It logs in to the same EMAIL_HOST as above. The feature is switched off
+# unless both variables are set.
+SLIP_EMAIL_HOST_USER = os.environ.get('SLIP_EMAIL_HOST_USER', '').strip()
+SLIP_EMAIL_HOST_PASSWORD = os.environ.get('SLIP_EMAIL_HOST_PASSWORD', '')
+SLIP_EMAIL_ENABLED = bool(SLIP_EMAIL_HOST_USER and SLIP_EMAIL_HOST_PASSWORD)
+
 #deploy configs
 
 

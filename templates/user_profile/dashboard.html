@@ -188,6 +188,19 @@
                            style="background-color: #34495E; border-radius: 5px;border-color:#34495E;">
                             <i class="fas fa-eye"></i>
                         </a>
+                        {% if slip_email_enabled %}
+                        <button type="button" class="btn btn-sm btn-warning text-white js-send-slip-email"
+                                data-bs-toggle="tooltip" data-bs-placement="top" title=""
+                                data-tooltip-en="Send by email"
+                                data-tooltip-it="Invia via email"
+                                data-send-url="{% url 'send_slip_email' slip.pk %}"
+                                data-slip-number="{{ slip.full_slip_number }}"
+                                data-recipient-name="{{ slip.recipient.company_name }}"
+                                data-recipient-email="{{ slip.recipient.email|default:'' }}"
+                                style="background-color: #E67E22; border-radius: 5px;border-color:#E67E22;">
+                            <i class="fas fa-envelope"></i>
+                        </button>
+                        {% endif %}
                         <form action="{% url 'delete_slip' slip.pk %}" method="post" class="d-inline-block"
                               onsubmit="return confirm('Sei sicuro di voler eliminare questa bolla?');">
                             {% csrf_token %}
@@ -218,6 +231,53 @@
         <span data-lang="en" class="d-none">No slips match your search criteria. Try modifying your filter.</span>
     </p>
 </div>
+
+{% if slip_email_enabled %}
+<!-- Send slip by email modal (moved under <body> by JS so the card's AOS transform cannot misplace it) -->
+<div class="modal fade" id="sendSlipEmailModal" tabindex="-1" aria-labelledby="sendSlipEmailModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content" id="sendSlipEmailForm">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h5 class="modal-title" id="sendSlipEmailModalLabel">
+                    <i class="fas fa-envelope me-2"></i>
+                    <span data-lang="it">Invia bolla <span class="js-send-slip-number"></span> via email</span>
+                    <span data-lang="en" class="d-none">Send slip <span class="js-send-slip-number"></span> by email</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted mb-3">
+                    <span data-lang="it">Destinatario:</span>
+                    <span data-lang="en" class="d-none">Recipient:</span>
+                    <strong id="sendSlipRecipientName"></strong>
+                </p>
+                <label for="sendSlipEmailInput" class="form-label">
+                    <span data-lang="it">Email del cliente</span>
+                    <span data-lang="en" class="d-none">Client email</span>
+                </label>
+                <input type="email" class="form-control" id="sendSlipEmailInput" name="email"
+                       placeholder="cliente@esempio.it" autocomplete="off" required>
+                <div class="form-text">
+                    <span data-lang="it">Il PDF della bolla verrà inviato in allegato da {{ slip_email_sender }}.</span>
+                    <span data-lang="en" class="d-none">The slip PDF will be sent as an attachment from {{ slip_email_sender }}.</span>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">
+                    <span data-lang="it">Annulla</span>
+                    <span data-lang="en" class="d-none">Cancel</span>
+                </button>
+                <button type="submit" class="btn btn-success" id="sendSlipEmailSubmit">
+                    <i class="fas fa-paper-plane me-2"></i>
+                    <span data-lang="it">Invia</span>
+                    <span data-lang="en" class="d-none">Send</span>
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
 
 {% else %}
 <div class="alert alert-info text-center mt-5" role="alert" data-aos="fade-up" data-aos-delay="100">
@@ -366,6 +426,40 @@
                     filterTable(this.value);
                 }
             });
+        }
+
+        // Send slip by email
+        const sendModalEl = document.getElementById('sendSlipEmailModal');
+        const slipsBody = document.getElementById('slipsTableBody');
+        if (sendModalEl && slipsBody) {
+            document.body.appendChild(sendModalEl);
+            const sendModal = new bootstrap.Modal(sendModalEl);
+            const sendForm = document.getElementById('sendSlipEmailForm');
+            const emailInput = document.getElementById('sendSlipEmailInput');
+            const submitButton = document.getElementById('sendSlipEmailSubmit');
+
+            // One delegated listener instead of one per row
+            slipsBody.addEventListener('click', function(e) {
+                const button = e.target.closest('.js-send-slip-email');
+                if (!button) return;
+
+                sendForm.action = button.dataset.sendUrl;
+                sendModalEl.querySelectorAll('.js-send-slip-number').forEach(el => {
+                    el.textContent = button.dataset.slipNumber;
+                });
+                document.getElementById('sendSlipRecipientName').textContent = button.dataset.recipientName;
+                emailInput.value = button.dataset.recipientEmail || '';
+                submitButton.disabled = false;
+
+                const tooltip = bootstrap.Tooltip.getInstance(button);
+                if (tooltip) tooltip.hide();
+                sendModal.show();
+            });
+
+            sendModalEl.addEventListener('shown.bs.modal', () => emailInput.focus());
+
+            // Avoid double sends while the PDF is generated and mailed
+            sendForm.addEventListener('submit', () => { submitButton.disabled = true; });
         }
     });
 </script>
