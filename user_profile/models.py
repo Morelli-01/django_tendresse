@@ -283,3 +283,32 @@ class PriceListItemExternalCost(models.Model):
         }
         calculation_base = base_map.get(self.applies_to, material_total + work_total)
         return quantize_money(calculation_base * (self.amount / Decimal("100")))
+
+
+class SlipEmailAddress(models.Model):
+    """
+    An address a slip (bolla) has been emailed to, remembered per recipient so the
+    dashboard can suggest it next time.
+    """
+    recipient = models.ForeignKey(
+        "core.Recipient",
+        on_delete=models.CASCADE,
+        related_name="slip_email_addresses",
+        verbose_name="Destinatario",
+    )
+    email = models.EmailField(verbose_name="Email")
+    times_used = models.PositiveIntegerField(default=0, verbose_name="Invii")
+    last_used_at = models.DateTimeField(auto_now=True, verbose_name="Ultimo invio")
+
+    class Meta:
+        verbose_name = "Email Invio Bolle"
+        verbose_name_plural = "Email Invio Bolle"
+        ordering = ["-last_used_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["recipient", "email"], name="unique_slip_email_per_recipient"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.email} ({self.recipient.company_name})"

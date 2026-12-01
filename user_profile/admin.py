@@ -7,6 +7,7 @@ from .models import (
     PriceListItemMaterial,
     PriceListItemPhoto,
     PriceListItemWork,
+    SlipEmailAddress,
 )
 
 
@@ -60,3 +61,9 @@ class PriceListItemAdmin(admin.ModelAdmin):
         PriceListItemWorkInline,
         PriceListItemExternalCostInline,
     ]
+
+
+@admin.register(SlipEmailAddress)
+class SlipEmailAddressAdmin(admin.ModelAdmin):
+    list_display = ("email", "recipient", "times_used", "last_used_at")
+    search_fields = ("email", "recipient__company_name")

@@ -8,7 +8,7 @@ from django.urls import reverse
 
 from core.models import Recipient, Slip
 
-from .models import PriceList, PriceListItem
+from .models import PriceList, PriceListItem, SlipEmailAddress
 
 
 class PriceListItemEditorTests(TestCase):
@@ -91,7 +91,11 @@ class SendSlipEmailTests(TestCase):
 
         self.assertContains(response, "js-send-slip-email")
         self.assertContains(response, f'data-send-url="{self.url}"')
-        self.assertContains(response, 'data-recipient-email="cliente@example.com"')
+        self.assertContains(response, f'data-recipient-id="{self.slip.recipient_id}"')
+        self.assertEqual(
+            response.context["slip_email_suggestions"],
+            {"by_recipient": {self.slip.recipient_id: ["cliente@example.com"]}, "all": ["cliente@example.com"]},
+        )
 
     @override_settings(SLIP_EMAIL_ENABLED=False)
     def test_feature_is_absent_when_not_configured(self):
@@ -117,6 +121,47 @@ class SendSlipEmailTests(TestCase):
         self.assertEqual(
             message.attachments, [("Bolla_7-2026.pdf", b"%PDF-1.4 fake", "application/pdf")]
         )
+
+    @patch("user_profile.views.generate_slip_pdf", return_value=b"%PDF-1.4 fake")
+    def test_sent_addresses_are_remembered_and_suggested_most_recent_first(self, _generate):
+        other = Recipient.objects.create(
+            company_name="Altro Spa", address_line1="Via Po 2", city="Modena", postal_code="41121"
+        )
+        other_slip = Slip.objects.create(
+            slip_number=8, slip_year=2026, date=date(2026, 12, 1), recipient=other, created_by=self.user
+        )
+
+        self.client.post(self.url, {"email": "Magazzino@Example.com"})
+        self.client.post(self.url, {"email": "magazzino@example.com"})
+        self.client.post(reverse("send_slip_email", kwargs={"pk": other_slip.pk}), {"email": "info@altro.example"})
+
+        remembered = SlipEmailAddress.objects.get(recipient=self.slip.recipient)
+        self.assertEqual((remembered.email, remembered.times_used), ("magazzino@example.com", 2))
+        # A recipient that already has an address keeps it; one without gets the address used
+        self.slip.recipient.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(self.slip.recipient.email, "cliente@example.com")
+        self.assertEqual(other.email, "info@altro.example")
+
+        suggestions = self.client.get(reverse("dashboard")).context["slip_email_suggestions"]
+        self.assertEqual(
+            suggestions["by_recipient"],
+            {
+                self.slip.recipient_id: ["magazzino@example.com", "cliente@example.com"],
+                other.pk: ["info@altro.example"],
+            },
+        )
+        self.assertEqual(
+            suggestions["all"], ["cliente@example.com", "info@altro.example", "magazzino@example.com"]
+        )
+
+    @patch("user_profile.views.generate_slip_pdf", return_value=b"%PDF-1.4 fake")
+    def test_failed_send_remembers_nothing(self, _generate):
+        with patch("user_profile.views.EmailMessage.send", side_effect=OSError("smtp down")):
+            response = self.client.post(self.url, {"email": "altro@example.com"}, follow=True)
+
+        self.assertContains(response, "Errore nell&#x27;invio della bolla 7-2026")
+        self.assertFalse(SlipEmailAddress.objects.exists())
 
     @patch("user_profile.views.generate_slip_pdf", return_value=b"%PDF-1.4 fake")
     def test_invalid_address_sends_nothing(self, generate):

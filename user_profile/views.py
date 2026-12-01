@@ -33,6 +33,7 @@ from .models import (
     PriceListItemMaterial,
     PriceListItemPhoto,
     PriceListItemWork,
+    SlipEmailAddress,
 )
 
 
@@ -234,6 +235,46 @@ def ensure_item_has_main_photo(price_list_item):
     if fallback_photo:
         fallback_photo.is_main = True
         fallback_photo.save(update_fields=["is_main"])
+
+def build_slip_email_suggestions():
+    """
+    Addresses to suggest in the dashboard's "send slip by email" dialog.
+
+    by_recipient maps a recipient id to its known addresses, most recently used
+    first and then the one saved on the recipient; the first entry is what the
+    dialog pre-fills. "all" is every known address, for autocomplete.
+    """
+    by_recipient = {}
+    for recipient_id, email in SlipEmailAddress.objects.order_by(
+        "-last_used_at", "-id"
+    ).values_list("recipient_id", "email"):
+        by_recipient.setdefault(recipient_id, []).append(email)
+
+    for recipient_id, email in Recipient.objects.exclude(email__isnull=True).exclude(
+        email=""
+    ).values_list("id", "email"):
+        email = email.strip().lower()
+        known = by_recipient.setdefault(recipient_id, [])
+        if email and email not in known:
+            known.append(email)
+
+    all_emails = sorted({email for emails in by_recipient.values() for email in emails})
+    return {"by_recipient": by_recipient, "all": all_emails}
+
+
+def remember_slip_email(recipient, email):
+    """
+    Records that a slip for this recipient was sent to this address, and saves it
+    on the recipient too when the recipient has no address yet.
+    """
+    address, _ = SlipEmailAddress.objects.get_or_create(recipient=recipient, email=email)
+    address.times_used += 1
+    address.save()  # also refreshes last_used_at
+
+    if not (recipient.email or "").strip():
+        recipient.email = email
+        recipient.save(update_fields=["email"])
+
 
 def generate_slip_pdf(slip):
     """
@@ -644,6 +685,8 @@ def dashboard_view(request):
         "slip_email_enabled": settings.SLIP_EMAIL_ENABLED,
         "slip_email_sender": settings.SLIP_EMAIL_HOST_USER,
     }
+    if settings.SLIP_EMAIL_ENABLED:
+        context["slip_email_suggestions"] = build_slip_email_suggestions()
     return render(request, "user_profile/dashboard.html", context)
 
 
@@ -1595,7 +1638,8 @@ def send_slip_email_view(request, pk):
         raise Http404("Slip email is not configured")
 
     slip = get_object_or_404(Slip, pk=pk)
-    to_email = (request.POST.get("email") or "").strip()
+    # Lower-cased so the same address is always remembered and suggested once
+    to_email = (request.POST.get("email") or "").strip().lower()
 
     try:
         validate_email(to_email)
@@ -1652,6 +1696,12 @@ def send_slip_email_view(request, pk):
             extra_tags="danger",
         )
         return redirect("dashboard")
+
+    try:
+        remember_slip_email(slip.recipient, to_email)
+    except Exception as e:
+        # The mail has gone out; failing to remember the address must not hide that
+        print(f"Could not remember {to_email} for recipient {slip.recipient_id}: {e!r}")
 
     messages.success(
         request, f"Bolla {slip.full_slip_number} inviata a {to_email}."
