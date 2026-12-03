@@ -14,12 +14,6 @@
         font-weight: bold;
     }
     
-    /* Fade out filtered rows */
-    .filtered-out {
-        opacity: 0.3;
-        transition: opacity 0.3s ease;
-    }
-    
     /* Search stats styling */
     .search-stats {
         font-size: 0.9rem;
@@ -128,6 +122,9 @@
             <div class="input-group">
                 <input type="text" 
                        id="realTimeSearch"
+                       name="q"
+                       value="{{ query }}"
+                       autocomplete="off"
                        class="form-control" 
                        data-text-it="Filtra bolle..." 
                        data-text-en="Filter slips..."
@@ -137,13 +134,17 @@
                 </button>
             </div>
             <div id="searchStats" class="search-stats mt-1">
-                <span data-lang="it">Mostrando <span id="visibleCount">{{ slips.count }}</span> di <span id="totalCount">{{ slips.count }}</span> bolle</span>
-                <span data-lang="en" class="d-none">Showing <span id="visibleCountEn">{{ slips.count }}</span> of <span id="totalCountEn">{{ slips.count }}</span> slips</span>
+                {% if page_obj.paginator.count %}
+                <span data-lang="it">Bolle {{ page_obj.start_index }}–{{ page_obj.end_index }} di {{ page_obj.paginator.count }}</span>
+                <span data-lang="en" class="d-none">Slips {{ page_obj.start_index }}–{{ page_obj.end_index }} of {{ page_obj.paginator.count }}</span>
+                {% endif %}
             </div>
         </div>
     </div>
 </div>
 
+<!-- Replaced as a whole by the search box (see extra_js) -->
+<div id="slipsResults">
 {% if slips %}
 <div class="table-responsive" data-aos="fade-up" data-aos-delay="200">
     <table class="table table-hover table-striped table-slips align-middle" id="slipsTable">
@@ -219,8 +220,30 @@
     </table>
 </div>
 
-<!-- No results message (hidden by default) -->
-<div id="noResultsMessage" class="alert alert-info text-center mt-5 d-none" role="alert">
+{% if page_obj.has_other_pages %}
+<nav class="mt-4" aria-label="Pagine bolle">
+    <ul class="pagination justify-content-center flex-wrap">
+        <li class="page-item {% if not page_obj.has_previous %}disabled{% endif %}">
+            <a class="page-link" {% if page_obj.has_previous %}href="?page={{ page_obj.previous_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"{% endif %} aria-label="Precedente">&laquo;</a>
+        </li>
+        {% for number in page_range %}
+        {% if number == page_obj.number %}
+        <li class="page-item active" aria-current="page"><span class="page-link">{{ number }}</span></li>
+        {% elif number == page_obj.paginator.ELLIPSIS %}
+        <li class="page-item disabled"><span class="page-link">{{ number }}</span></li>
+        {% else %}
+        <li class="page-item"><a class="page-link" href="?page={{ number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}">{{ number }}</a></li>
+        {% endif %}
+        {% endfor %}
+        <li class="page-item {% if not page_obj.has_next %}disabled{% endif %}">
+            <a class="page-link" {% if page_obj.has_next %}href="?page={{ page_obj.next_page_number }}{% if query %}&amp;q={{ query|urlencode }}{% endif %}"{% endif %} aria-label="Successiva">&raquo;</a>
+        </li>
+    </ul>
+</nav>
+{% endif %}
+
+{% elif query %}
+<div id="noResultsMessage" class="alert alert-info text-center mt-5" role="alert">
     <h4 class="alert-heading">
         <i class="fas fa-search me-2"></i>
         <span data-lang="it">Nessuna Bolla Trovata!</span>
@@ -230,6 +253,25 @@
         <span data-lang="it">Nessuna bolla corrisponde ai criteri di ricerca. Prova a modificare il filtro.</span>
         <span data-lang="en" class="d-none">No slips match your search criteria. Try modifying your filter.</span>
     </p>
+</div>
+{% else %}
+<div class="alert alert-info text-center mt-5" role="alert" data-aos="fade-up" data-aos-delay="100">
+    <h4 class="alert-heading">
+        <span data-lang="it">Nessuna Bolla Trovata!</span>
+        <span data-lang="en" class="d-none">No Slips Found!</span>
+    </h4>
+    <p>
+        <span data-lang="it">Inizia creando la tua prima bolla di consegna cliccando sul pulsante "Nuova Bolla".</span>
+        <span data-lang="en" class="d-none">Start by creating your first delivery slip by clicking the "New Slip" button.</span>
+    </p>
+    <hr>
+    <a href="{% url 'create_slip' %}" class="btn btn-primary">
+        <i class="fas fa-plus me-2"></i>
+        <span data-lang="it">Crea Nuova Bolla</span>
+        <span data-lang="en" class="d-none">Create New Slip</span>
+    </a>
+</div>
+{% endif %}
 </div>
 
 {% if slip_email_enabled %}
@@ -288,160 +330,105 @@
 </div>
 {{ slip_email_suggestions|json_script:"slipEmailSuggestionsData" }}
 {% endif %}
-
-{% else %}
-<div class="alert alert-info text-center mt-5" role="alert" data-aos="fade-up" data-aos-delay="100">
-    <h4 class="alert-heading">
-        <span data-lang="it">Nessuna Bolla Trovata!</span>
-        <span data-lang="en" class="d-none">No Slips Found!</span>
-    </h4>
-    <p>
-        <span data-lang="it">Inizia creando la tua prima bolla di consegna cliccando sul pulsante "Nuova Bolla".</span>
-        <span data-lang="en" class="d-none">Start by creating your first delivery slip by clicking the "New Slip" button.</span>
-    </p>
-    <hr>
-    <a href="{% url 'create_slip' %}" class="btn btn-primary">
-        <i class="fas fa-plus me-2"></i>
-        <span data-lang="it">Crea Nuova Bolla</span>
-        <span data-lang="en" class="d-none">Create New Slip</span>
-    </a>
-</div>
-{% endif %}
 {% endblock user_content %}
 
 {% block extra_js %}
 <script>
-    let totalSlips = 0;
-    let visibleSlips = 0;
-
-    function highlightText(text, searchTerm) {
-        if (!searchTerm) return text;
-        
-        const regex = new RegExp(`(${searchTerm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-        return text.replace(regex, '<span class="search-highlight">$1</span>');
+    function escapeRegExp(text) {
+        return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     }
 
-    function removeHighlights() {
-        document.querySelectorAll('.search-highlight').forEach(el => {
-            el.outerHTML = el.innerHTML;
+    // Mark the searched words inside the visible cells (text nodes only, so nothing is injected)
+    function highlightMatches(container, query) {
+        const words = query.trim().split(/\s+/).filter(Boolean).map(escapeRegExp);
+        if (!words.length) return;
+        const regex = new RegExp(`(${words.join('|')})`, 'gi');
+
+        container.querySelectorAll('.searchable-cell').forEach(cell => {
+            const parts = cell.textContent.split(regex);
+            if (parts.length < 2) return;
+            cell.replaceChildren(...parts.map((part, index) => {
+                if (index % 2 === 0) return document.createTextNode(part);
+                const mark = document.createElement('span');
+                mark.className = 'search-highlight';
+                mark.textContent = part;
+                return mark;
+            }));
         });
     }
 
-    function updateSearchStats() {
-        document.getElementById('visibleCount').textContent = visibleSlips;
-        document.getElementById('visibleCountEn').textContent = visibleSlips;
-        document.getElementById('totalCount').textContent = totalSlips;
-        document.getElementById('totalCountEn').textContent = totalSlips;
-    }
-
-    function filterTable(searchTerm) {
-        const rows = document.querySelectorAll('.slip-row');
-        const table = document.getElementById('slipsTable');
-        const noResultsMessage = document.getElementById('noResultsMessage');
-        
-        // Remove previous highlights
-        removeHighlights();
-        
-        visibleSlips = 0;
-        
-        if (!searchTerm.trim()) {
-            // Show all rows when search is empty
-            rows.forEach(row => {
-                row.style.display = '';
-                row.classList.remove('filtered-out');
-                visibleSlips++;
-            });
-            
-            table.style.display = '';
-            noResultsMessage.classList.add('d-none');
-        } else {
-            // Filter rows based on search term
-            const lowerSearchTerm = searchTerm.toLowerCase();
-            
-            rows.forEach(row => {
-                const searchableText = row.getAttribute('data-searchable').toLowerCase();
-                const matches = searchableText.includes(lowerSearchTerm);
-                
-                if (matches) {
-                    row.style.display = '';
-                    row.classList.remove('filtered-out');
-                    visibleSlips++;
-                    
-                    // Highlight matching text in visible cells
-                    row.querySelectorAll('.searchable-cell').forEach(cell => {
-                        const originalText = cell.textContent;
-                        if (originalText.toLowerCase().includes(lowerSearchTerm)) {
-                            cell.innerHTML = highlightText(originalText, searchTerm);
-                        }
-                    });
-                } else {
-                    row.style.display = 'none';
-                    row.classList.add('filtered-out');
-                }
-            });
-            
-            // Show/hide table and no results message
-            if (visibleSlips === 0) {
-                table.style.display = 'none';
-                noResultsMessage.classList.remove('d-none');
-            } else {
-                table.style.display = '';
-                noResultsMessage.classList.add('d-none');
-            }
-        }
-        
-        updateSearchStats();
-    }
-
     document.addEventListener('DOMContentLoaded', function() {
-        const savedLang = getCookie('user_language') || 'it';
         const searchInput = document.getElementById('realTimeSearch');
         const clearButton = document.getElementById('clearSearch');
-        
-        // Initialize counters
-        totalSlips = document.querySelectorAll('.slip-row').length;
-        visibleSlips = totalSlips;
-        updateSearchStats();
-        
-        // Update search placeholder text
-        if (searchInput) {
-            const placeholderText = searchInput.getAttribute(`data-text-${savedLang}`);
-            if (placeholderText) {
-                searchInput.setAttribute('placeholder', placeholderText);
-            }
-            
-            // Real-time search as user types
-            searchInput.addEventListener('input', function() {
-                filterTable(this.value);
-                
-                // Show/hide clear button
-                if (this.value.trim()) {
-                    clearButton.style.display = 'block';
-                } else {
-                    clearButton.style.display = 'block';
-                }
-            });
-            
-            // Clear search functionality
-            clearButton.addEventListener('click', function() {
-                searchInput.value = '';
-                filterTable('');
-                searchInput.focus();
-            });
-            
-            // Handle Enter key
-            searchInput.addEventListener('keypress', function(e) {
-                if (e.key === 'Enter') {
-                    e.preventDefault();
-                    filterTable(this.value);
-                }
-            });
+        const results = document.getElementById('slipsResults');
+        const stats = document.getElementById('searchStats');
+        const currentLang = () => getCookie('user_language') || 'it';
+        let searchTimer = null;
+        let searchRequest = null;
+
+        const placeholderText = searchInput.getAttribute(`data-text-${currentLang()}`);
+        if (placeholderText) searchInput.setAttribute('placeholder', placeholderText);
+        highlightMatches(results, searchInput.value);
+
+        // The search runs on the server over every slip, not only the page shown:
+        // fetch the first page of matches and swap it in.
+        function runSearch() {
+            const query = searchInput.value.trim();
+            const url = query ? `?q=${encodeURIComponent(query)}` : window.location.pathname;
+
+            if (searchRequest) searchRequest.abort();
+            searchRequest = new AbortController();
+
+            fetch(url, { signal: searchRequest.signal, credentials: 'same-origin' })
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.text();
+                })
+                .then(html => {
+                    const page = new DOMParser().parseFromString(html, 'text/html');
+                    const newResults = page.getElementById('slipsResults');
+                    // e.g. the session expired and the login page came back
+                    if (!newResults) { window.location.assign(url); return; }
+
+                    // Rows are already on screen: no entrance animation for swapped content
+                    newResults.querySelectorAll('[data-aos]').forEach(el => {
+                        el.removeAttribute('data-aos');
+                        el.removeAttribute('data-aos-delay');
+                    });
+                    results.replaceChildren(...newResults.childNodes);
+                    stats.replaceChildren(...page.getElementById('searchStats').childNodes);
+                    history.replaceState(null, '', url);
+                    switchLanguage(currentLang());
+                    highlightMatches(results, query);
+                })
+                .catch(error => {
+                    if (error.name !== 'AbortError') window.location.assign(url);
+                });
         }
+
+        searchInput.addEventListener('input', function() {
+            clearTimeout(searchTimer);
+            searchTimer = setTimeout(runSearch, 300);
+        });
+
+        searchInput.addEventListener('keydown', function(e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                clearTimeout(searchTimer);
+                runSearch();
+            }
+        });
+
+        clearButton.addEventListener('click', function() {
+            clearTimeout(searchTimer);
+            searchInput.value = '';
+            runSearch();
+            searchInput.focus();
+        });
 
         // Send slip by email
         const sendModalEl = document.getElementById('sendSlipEmailModal');
-        const slipsBody = document.getElementById('slipsTableBody');
-        if (sendModalEl && slipsBody) {
+        if (sendModalEl) {
             document.body.appendChild(sendModalEl);
             const sendModal = new bootstrap.Modal(sendModalEl);
             const sendForm = document.getElementById('sendSlipEmailForm');
@@ -476,8 +463,8 @@
                 emailInput.value = own[0] || '';
             }
 
-            // One delegated listener instead of one per row
-            slipsBody.addEventListener('click', function(e) {
+            // One delegated listener on the container, so it survives the rows being swapped
+            results.addEventListener('click', function(e) {
                 const button = e.target.closest('.js-send-slip-email');
                 if (!button) return;
 

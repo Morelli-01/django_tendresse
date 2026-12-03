@@ -15,7 +15,8 @@ from django.core.validators import validate_email
 from django.views.decorators.http import require_POST
 from datetime import date
 from django.db import IntegrityError
-from django.db.models import Max
+from django.core.paginator import Paginator
+from django.db.models import Max, Q
 from django.conf import settings
 from django.urls import reverse
 from django.views.decorators.clickjacking import xframe_options_sameorigin
@@ -670,18 +671,54 @@ def profile_view(request):
     return redirect("dashboard")
 
 
+DASHBOARD_SLIPS_PER_PAGE = 50
+
+
+def filter_slips_for_dashboard(slips, query):
+    """
+    Narrows the dashboard's slips to those matching the search box: every word
+    must appear in the slip number, the recipient name or the lavorazione, or be
+    a date written as dd/mm/yyyy, mm/yyyy or yyyy.
+    """
+    for word in query.split():
+        match = Q(full_slip_number__icontains=word) | Q(
+            recipient__company_name__icontains=word
+        ) | Q(lavorazione__icontains=word)
+
+        parts = word.split("/")
+        if all(part.isdigit() for part in parts):
+            numbers = [int(part) for part in parts]
+            if len(numbers) == 3:
+                day, month, year = numbers
+                match |= Q(date__day=day, date__month=month, date__year=year)
+            elif len(numbers) == 2:
+                month, year = numbers
+                match |= Q(date__month=month, date__year=year)
+            elif len(parts[0]) == 4:
+                match |= Q(date__year=numbers[0])
+
+        slips = slips.filter(match)
+    return slips
+
+
 @login_required
 def dashboard_view(request):
     """
     Displays a dashboard of delivery/shipping slips for the logged-in user.
     """
-    slips = Slip.objects.all().order_by(
-        "-date", "-slip_number"
+    query = request.GET.get("q", "").strip()
+    slips = filter_slips_for_dashboard(
+        Slip.objects.select_related("recipient").order_by("-date", "-slip_number"), query
     )
+    # get_page falls back to the first/last page on a missing or out-of-range number
+    page_obj = Paginator(slips, DASHBOARD_SLIPS_PER_PAGE).get_page(request.GET.get("page"))
 
     context = {
         "page_title": "Dashboard Bolle",
-        "slips": slips,
+        "slips": page_obj,
+        "page_obj": page_obj,
+        "page_range": page_obj.paginator.get_elided_page_range(page_obj.number, on_each_side=2, on_ends=1),
+        "query": query,
         "slip_email_enabled": settings.SLIP_EMAIL_ENABLED,
         "slip_email_sender": settings.SLIP_EMAIL_HOST_USER,
     }
